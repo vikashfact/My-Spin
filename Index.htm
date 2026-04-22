@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixel-Perfect Neon Spin Wheel</title>
+    <style>
+        :root {
+            --white: #ffffff;
+            --black: #1a1a1a;
+            --neon-red: #ff3131;
+            --shadow: 0 10px 40px rgba(0,0,0,0.1);
+            --transition-curve: cubic-bezier(0.33, 1, 0.68, 1);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--white);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        .container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 40px;
+        }
+
+        /* --- WHEEL OUTER UI --- */
+        .wheel-container {
+            position: relative;
+            width: 380px;
+            height: 380px;
+            filter: drop-shadow(var(--shadow));
+        }
+
+        /* Fixed Top Pointer */
+        .pointer {
+            position: absolute;
+            top: -15px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 30px;
+            height: 40px;
+            background-color: var(--neon-red);
+            clip-path: polygon(50% 100%, 0 0, 100% 0);
+            z-index: 20;
+            filter: drop-shadow(0 0 10px var(--neon-red));
+        }
+
+        /* The Rotating Canvas */
+        #wheel {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            border: 8px solid #fff;
+            box-shadow: 0 0 0 4px #eee;
+            transition: transform 4s var(--transition-curve);
+            will-change: transform;
+        }
+
+        /* Center Hub */
+        .center-hub {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 70px;
+            height: 70px;
+            background: #222;
+            border: 4px solid #fff;
+            border-radius: 50%;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 800;
+            font-size: 14px;
+            letter-spacing: 1px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.3);
+            pointer-events: none;
+        }
+
+        /* --- SPIN BUTTON --- */
+        #btn-spin {
+            background: var(--black);
+            color: white;
+            border: none;
+            padding: 18px 50px;
+            border-radius: 50px;
+            font-size: 18px;
+            font-weight: 700;
+            cursor: pointer;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            transition: all 0.3s ease;
+        }
+
+        #btn-spin:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 15px 30px rgba(0,0,0,0.3);
+            background: #333;
+        }
+
+        #btn-spin:active {
+            transform: translateY(0);
+        }
+
+        #btn-spin:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* --- RESULT MODAL --- */
+        .overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(255,255,255,0.9);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            visibility: hidden;
+            transition: 0.4s ease;
+            z-index: 100;
+        }
+
+        .overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .modal {
+            background: white;
+            padding: 40px;
+            border-radius: 24px;
+            text-align: center;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.1);
+            max-width: 90%;
+        }
+
+        .modal h2 { font-size: 32px; margin-bottom: 10px; color: #444; }
+        .modal p { font-size: 48px; font-weight: 900; color: #222; margin-bottom: 30px; }
+        .modal button {
+            background: var(--neon-red);
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            border-radius: 12px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        @media (max-width: 400px) {
+            .wheel-container { width: 320px; height: 320px; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="wheel-container">
+            <div class="pointer"></div>
+            <canvas id="wheel" width="600" height="600"></canvas>
+            <div class="center-hub">SPIN</div>
+        </div>
+
+        <button id="btn-spin">Start Spin</button>
+    </div>
+
+    <div class="overlay" id="overlay">
+        <div class="modal">
+            <h2>Congratulations!</h2>
+            <p id="result-display"></p>
+            <button onclick="closeModal()">Claim Prize</button>
+        </div>
+    </div>
+
+    <audio id="tick" src="https://assets.mixkit.co/active_storage/sfx/2003/2003-preview.mp3"></audio>
+
+    <script>
+        const canvas = document.getElementById('wheel');
+        const ctx = canvas.getContext('2d');
+        const btnSpin = document.getElementById('btn-spin');
+        const overlay = document.getElementById('overlay');
+        const resultDisplay = document.getElementById('result-display');
+        const tickSound = document.getElementById('tick');
+
+        // Logic Data
+        const sectors = [
+            { label: "₹15", color: ["#a855f7", "#7e22ce"] }, // Purple
+            { label: "₹38", color: ["#f97316", "#c2410c"] }, // Orange
+            { label: "₹55", color: ["#ef4444", "#b91c1c"] }, // Red
+            { label: "₹40", color: ["#eab308", "#a16207"] }, // Yellow
+            { label: "₹35", color: ["#22c55e", "#15803d"] }, // Green
+            { label: "₹25", color: ["#3b82f6", "#1d4ed8"] }  // Blue
+        ];
+
+        const numSectors = sectors.length;
+        const arc = (2 * Math.PI) / numSectors;
+        let currentRotation = 0;
+
+        // --- DRAWING THE WHEEL ---
+        function drawWheel() {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const radius = canvas.width / 2;
+
+            sectors.forEach((sector, i) => {
+                const angle = i * arc;
+                
+                // Draw Slices
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, angle, angle + arc);
+                const grad = ctx.createRadialGradient(centerX, centerY, 50, centerX, centerY, radius);
+                grad.addColorStop(0, sector.color[0]);
+                grad.addColorStop(1, sector.color[1]);
+                ctx.fillStyle = grad;
+                ctx.fill();
+                ctx.strokeStyle = "rgba(255,255,255,0.3)";
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Draw Text
+                ctx.translate(centerX, centerY);
+                ctx.rotate(angle + arc / 2);
+                ctx.textAlign = "right";
+                ctx.fillStyle = "#fff";
+                ctx.font = "900 48px Inter, sans-serif";
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = "rgba(0,0,0,0.5)";
+                ctx.fillText(sector.label, radius - 40, 15);
+                ctx.restore();
+            });
+        }
+
+        // --- SPINNING LOGIC ---
+        btnSpin.addEventListener('click', () => {
+            btnSpin.disabled = true;
+
+            // Mathematical calculation for high-precision spin
+            const randomExtra = Math.floor(3000 + Math.random() * 1000); // 3000 to 4000 deg
+            currentRotation += randomExtra;
+            
+            // Play Sound
+            tickSound.currentTime = 0;
+            tickSound.play();
+
+            // Execute Animation
+            canvas.style.transform = `rotate(${currentRotation}deg)`;
+
+            // Calculate Winner after animation
+            setTimeout(() => {
+                calculateWinner();
+            }, 4000);
+        });
+
+        function calculateWinner() {
+            const actualDeg = currentRotation % 360;
+            const sectionAngle = 360 / numSectors;
+
+            /**
+             * MATHEMATICAL MAPPING
+             * The canvas is drawn from 0 rad (3 o'clock). 
+             * The pointer is at 12 o'clock (-90 degrees).
+             * We calculate which index lands at top using:
+             * index = floor( (360 - rotation % 360 + 270) % 360 / (360/6) )
+             */
+            const winningIndex = Math.floor(((360 - actualDeg + 270) % 360) / sectionAngle);
+            const winner = sectors[winningIndex];
+            
+            resultDisplay.innerText = winner.label;
+            overlay.classList.add('active');
+        }
+
+        function closeModal() {
+            overlay.classList.remove('active');
+            btnSpin.disabled = false;
+        }
+
+        // Init
+        drawWheel();
+    </script>
+</body>
+</html>
